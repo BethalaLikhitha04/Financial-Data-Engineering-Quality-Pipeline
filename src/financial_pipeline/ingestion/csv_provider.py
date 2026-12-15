@@ -23,7 +23,9 @@ class CsvDataProvider:
         settings: Settings | None = None,
     ) -> None:
         resolved_settings = settings or get_settings()
-        self.path = Path(path) if path is not None else resolved_settings.csv_source_path
+        self.path = (
+            Path(path) if path is not None else resolved_settings.csv_source_path
+        )
 
     def read_raw_data(self) -> pd.DataFrame:
         """Read a CSV after checking that its structure is well-formed."""
@@ -43,7 +45,9 @@ class CsvDataProvider:
                 if not headers or any(not header.strip() for header in headers):
                     raise IngestionError(f"CSV header is empty or invalid: {self.path}")
                 if len(headers) != len(set(headers)):
-                    raise IngestionError(f"CSV contains duplicate column names: {self.path}")
+                    raise IngestionError(
+                        f"CSV contains duplicate column names: {self.path}"
+                    )
 
                 record_count = 0
                 for row_number, row in enumerate(reader, start=2):

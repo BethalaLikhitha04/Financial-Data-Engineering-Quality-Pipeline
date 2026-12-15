@@ -1,89 +1,162 @@
 # Financial Data Engineering & Quality Pipeline
 
-An end-to-end portfolio project for ingesting daily financial market data, validating it, and loading trusted records into PostgreSQL. The planned stack is Python, Pandas, NumPy, SQL, PostgreSQL, FastAPI, Pytest, and GitHub Actions.
+An end-to-end portfolio project for ingesting daily OHLCV market data, preserving source values, cleaning and validating records, storing accepted observations in PostgreSQL, and exposing pipeline operations through FastAPI.
 
-> **Project status:** Phases 1–3 are complete: project foundation and CSV ingestion with basic input validation are implemented. The public-provider interface is defined, but no live market-data API is integrated. Transformation, quality reporting, database operations, API endpoints, and CI are still pending.
+> **Project status:** Phases 1–9 are implemented and locally verified. GitHub Actions is configured to run the same checks on pushes and pull requests. The current source adapter reads the bundled CSV fixture; no live financial-data API has been integrated.
 
-## Architecture
-
-The initial version will work with daily OHLCV bars (open, high, low, close, and volume) for one or more ticker symbols. CSV and public-data API inputs will sit behind the same ingestion boundary so that the transformation and validation steps do not depend on a particular provider.
+## Architecture and data flow
 
 ```text
-CSV / public market-data API
-             |
-             v
-      Source adapters
-             |
-             v
-   Normalize column names/types
-             |
-             v
- Transform and validate records -----> Quarantine/reject details
-             |                          |
-      valid records                    +----> Quality report
-             |                          +----> Structured run logs
-             v
- PostgreSQL (transactional upsert)
-             ^
-             |
- FastAPI: trigger a run, check health, inspect run results
+Configured CSV
+    |
+    v
+CSV provider --> immutable raw input + source metadata
+    |
+    v
+Pandas/NumPy transformation
+    |                         \
+    |                          +--> parse/missing/type rejections
+    v
+Financial quality validation
+    |                         \
+    |                          +--> rejected records with reasons
+    v
+SQLAlchemy transaction
+    +--> market_data (unique symbol/trade_date; idempotent upsert)
+    +--> ingestion_runs
+    +--> quality_reports and rejected_records
+    |
+    v
+FastAPI routes and CLI summaries
 ```
 
-### Data and quality boundaries
+Ingestion, transformation, validation, persistence, orchestration, and HTTP routes are separate modules. The `DataProvider` protocol is the extension point for a future public API adapter; it does not imply that one is currently connected.
 
-- **Input:** Daily observations keyed by ticker and trading date. A local sample CSV will make tests deterministic; a public API adapter can be configured without committing credentials.
-- **Transform:** Normalize expected column names, parse dates, coerce numeric fields, and produce a consistent internal schema.
-- **Validate:** Report missing required values, duplicate ticker/date keys, unparseable or invalid dates, non-finite numbers, non-positive prices, negative volume, and inconsistent OHLC relationships (`high` must be at least every other price and `low` must be no greater than every other price).
-- **Load:** Only valid records are eligible for a PostgreSQL transaction. A unique ticker/date key and upsert behavior are planned so rerunning the same input does not create duplicate observations.
-- **Observe:** Each run should record its status, timestamps, input summary, row counts, validation findings, and errors. Reports should distinguish rejected rows from pipeline failures.
-- **API:** FastAPI will provide a health endpoint, a way to trigger a pipeline run, and a way to retrieve a run's status and quality summary. It will call the same pipeline service used outside the API.
-- **Secrets:** Database credentials and any provider token will come from environment configuration. Only variable names and safe local defaults belong in `.env.example`; real credentials must never be committed.
+### Data handling rules
 
-## Proposed repository structure
+- CSV cell values are read as strings and kept in the raw DataFrame. Transformation works on a copy; original input columns and values are not normalized in place.
+- Headers are normalized to lowercase underscore names; `ticker`, `trade_date`, and `trading_date` map to `symbol` and `date`. OHLCV fields are converted to dates, floating-point prices, and integer volume.
+- Rows that cannot be parsed or contain missing required values are separated into transformation rejections. They are never silently dropped.
+- Financial validation rejects invalid ticker formats, non-positive prices, negative or fractional volume, inconsistent high/low values, open/close prices outside the daily range, and duplicate symbol/date keys.
+- For duplicate keys within a batch, the first row that passes all other validation is kept; later rows for that key are rejected with `duplicate_ticker_date`. A bad earlier row does not block a later valid row.
+- Only quality-approved records are persisted. PostgreSQL and SQLite use an atomic upsert on the unique symbol/date key. A failed data/report transaction is rolled back, and the run is marked failed in a separate transaction when possible.
+- A run with rejected input is reported as `completed_with_rejections`; it is not represented as a clean success.
+
+## Project structure
 
 ```text
 .
-├── .github/
-│   └── workflows/
-│       └── tests.yml              # Run lint/type checks and pytest on pushes and PRs
-├── data/
-│   └── sample/                    # Small synthetic CSV fixture for repeatable tests
-├── migrations/                    # Versioned PostgreSQL schema changes
-├── src/
-│   └── financial_pipeline/
-│       ├── __init__.py
-│       ├── api/
-│       │   └── main.py            # FastAPI app and HTTP endpoints
-│       ├── config.py              # Typed environment-based settings
-│       ├── ingestion/
-│       │   ├── base.py            # Provider contract, errors, and result metadata
-│       │   ├── csv_provider.py    # Raw CSV input adapter
-│       │   └── service.py         # Ingestion and basic input validation
-│       ├── transformation.py      # Pandas normalization and type conversion
-│       ├── quality.py             # Data-quality rules and findings
-│       ├── reporting.py           # Run summaries and quality report output
-│       ├── repository.py          # PostgreSQL persistence and upsert operations
-│       ├── pipeline.py            # Orchestrate ingest, transform, validate, and load
-│       └── logging_config.py      # Consistent structured pipeline logging
+├── .github/workflows/tests.yml
+├── data/sample/market_data.csv
+├── src/financial_pipeline/
+│   ├── api/
+│   │   ├── dependencies.py
+│   │   ├── main.py
+│   │   ├── routes.py
+│   │   └── schemas.py
+│   ├── ingestion/
+│   │   ├── base.py
+│   │   ├── csv_provider.py
+│   │   └── service.py
+│   ├── cli.py
+│   ├── config.py
+│   ├── database.py
+│   ├── logging_config.py
+│   ├── models.py
+│   ├── pipeline.py
+│   ├── quality.py
+│   ├── repository.py
+│   └── transformation.py
 ├── tests/
-│   ├── unit/                      # Transformation, validation, and report tests
-│   └── integration/               # Database/API behavior with controlled dependencies
-├── .env.example                   # Documented settings only; no real secrets
+│   ├── integration/
+│   │   ├── test_api.py
+│   │   ├── test_pipeline.py
+│   │   └── test_repository.py
+│   ├── unit/
+│   └── conftest.py
+├── .env.example
 ├── .gitignore
-├── pyproject.toml                 # Package metadata and development dependencies
+├── pyproject.toml
+├── requirements.txt
 └── README.md
 ```
 
-## Implementation phases
+## Local setup
 
-1. **Architecture and structure** — document responsibilities, data flow, and the proposed layout. *(Complete.)*
-2. **Project foundation** — create the Python package, settings, dependency/test configuration, sample fixture, and safe local setup guidance. *(Complete.)*
-3. **Ingestion** — provide CSV ingestion, a provider contract, raw-value preservation, metadata, and basic schema/type checks. *(Complete; no live API adapter.)*
-4. **Quality rules and reporting** — implement validations, rejected-row details, and focused unit tests.
-5. **PostgreSQL persistence** — add schema migrations, transactional idempotent loading, and integration tests.
-6. **FastAPI and run observability** — expose health/run endpoints and persist or return execution summaries and logs.
-7. **Continuous integration and documentation** — run automated checks in GitHub Actions and document local execution.
+Requirements: Python 3.12+ and PostgreSQL for a local application run. Unit and integration tests use isolated SQLite databases and do not require a PostgreSQL service or network access.
 
-CSV ingestion reads field values as strings and validates required OHLCV columns and basic types without normalizing the returned raw dataframe. Additional source columns are retained. Empty or malformed files, missing columns, and invalid required-field types raise an explicit `IngestionError`; metadata records source name, UTC ingestion time, and record count.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
 
-The `DataProvider` protocol allows another source to be added later. This phase does not connect to a live provider, transform or clean the records, apply financial business rules, persist data, or expose an API. Those capabilities remain for later phases.
+Set `DATABASE_URL` in the untracked `.env` file to a local SQLAlchemy PostgreSQL URL using the `postgresql+psycopg` driver. Set `CSV_SOURCE_PATH` to the input CSV; by default it points to the synthetic bundled fixture. Do not commit `.env`, passwords, API keys, or production credentials.
+
+The application creates missing tables from the SQLAlchemy models when initialized. Create a local database with your existing PostgreSQL role, for example:
+
+```bash
+createdb financial_data
+```
+
+Set `DATABASE_URL` in `.env` to a local URL in the form `postgresql+psycopg://<your-user>:<your-local-password>@localhost:5432/financial_data`. Use a local secret and keep it out of version control.
+
+### Run the pipeline
+
+From the repository root with the virtual environment active:
+
+```bash
+PYTHONPATH=src python -m financial_pipeline.cli
+```
+
+The command prints a JSON run summary and exits nonzero when configuration, ingestion, validation setup, or persistence fails.
+
+### Run the API
+
+```bash
+PYTHONPATH=src python -m uvicorn financial_pipeline.api.main:app --reload
+```
+
+The API requires a configured database. Interactive Swagger documentation is available at `http://127.0.0.1:8000/docs`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | Check application database readiness |
+| `POST` | `/pipeline/run` | Run the configured CSV pipeline synchronously |
+| `GET` | `/pipeline/status` | Read the latest run; optional `run_id` selects a run |
+| `GET` | `/quality/report` | Read the latest quality report and rejected rows; optional `run_id` selects a run |
+| `GET` | `/market-data` | Read validated records; supports `symbol`, `limit` (1–1000), and `offset` |
+
+Example:
+
+```bash
+curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/pipeline/run
+curl "http://127.0.0.1:8000/pipeline/status"
+curl "http://127.0.0.1:8000/quality/report"
+curl "http://127.0.0.1:8000/market-data?symbol=AAPL&limit=20"
+```
+
+The run endpoint responds after the synchronous pipeline completes. Invalid CSV/configuration produces an error response and, when run initialization succeeded, a persisted failed run status. Rejected rows are included in quality reports.
+
+## Tests and CI
+
+Run the automated suite and basic consistency checks locally:
+
+```bash
+python -m pytest -q
+python -m compileall -q src tests
+python -m pip check
+```
+
+GitHub Actions runs those checks on pushes to `main`, pull requests, and manual dispatch. Tests use synthetic inputs, temporary files, and SQLite; they do not call a live market-data API.
+
+## Known limitations
+
+- Only CSV ingestion is implemented. No live market-data provider, API key, or external data service is configured.
+- The database integration uses SQLAlchemy's PostgreSQL and SQLite dialects. Automated database tests run against SQLite; a PostgreSQL server was not part of local verification.
+- Tables are initialized with `Base.metadata.create_all`; this portfolio version does not include a versioned migration system.
+- API pipeline runs are synchronous and intended for small portfolio-sized input files, not long-running production workloads.
+- The project has no authentication, authorization, scheduling, or deployment configuration.
+- Prices are transformed to floating-point values before persistence; database columns use fixed-precision numeric storage.

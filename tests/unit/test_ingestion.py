@@ -118,7 +118,11 @@ def test_ingestion_rejects_missing_required_columns(tmp_path) -> None:
         ("symbol", ""),
     ],
 )
-def test_ingestion_rejects_invalid_basic_types(tmp_path, column: str, value: str) -> None:
+def test_ingestion_rejects_invalid_basic_types(
+    tmp_path,
+    column: str,
+    value: str,
+) -> None:
     values = dict(
         zip(
             CSV_HEADER.split(","),
