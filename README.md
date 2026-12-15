@@ -2,7 +2,7 @@
 
 An end-to-end portfolio project for ingesting daily financial market data, validating it, and loading trusted records into PostgreSQL. The planned stack is Python, Pandas, NumPy, SQL, PostgreSQL, FastAPI, Pytest, and GitHub Actions.
 
-> **Project status:** Phases 1 and 2 are complete: architecture is documented and the Python package foundation, configuration, logging, test setup, and synthetic CSV fixture are in place. The ETL pipeline, database operations, API endpoints, and CI workflow have not been implemented yet.
+> **Project status:** Phases 1–3 are complete: project foundation and CSV ingestion with basic input validation are implemented. The public-provider interface is defined, but no live market-data API is integrated. Transformation, quality reporting, database operations, API endpoints, and CI are still pending.
 
 ## Architecture
 
@@ -56,8 +56,9 @@ CSV / public market-data API
 │       │   └── main.py            # FastAPI app and HTTP endpoints
 │       ├── config.py              # Typed environment-based settings
 │       ├── ingestion/
-│       │   ├── csv_source.py      # CSV input adapter
-│       │   └── market_api.py     # Public market-data API adapter
+│       │   ├── base.py            # Provider contract, errors, and result metadata
+│       │   ├── csv_provider.py    # Raw CSV input adapter
+│       │   └── service.py         # Ingestion and basic input validation
 │       ├── transformation.py      # Pandas normalization and type conversion
 │       ├── quality.py             # Data-quality rules and findings
 │       ├── reporting.py           # Run summaries and quality report output
@@ -77,10 +78,12 @@ CSV / public market-data API
 
 1. **Architecture and structure** — document responsibilities, data flow, and the proposed layout. *(Complete.)*
 2. **Project foundation** — create the Python package, settings, dependency/test configuration, sample fixture, and safe local setup guidance. *(Complete.)*
-3. **Ingestion and transformation** — add CSV ingestion first, then the optional public API adapter and normalized dataframe path.
+3. **Ingestion** — provide CSV ingestion, a provider contract, raw-value preservation, metadata, and basic schema/type checks. *(Complete; no live API adapter.)*
 4. **Quality rules and reporting** — implement validations, rejected-row details, and focused unit tests.
 5. **PostgreSQL persistence** — add schema migrations, transactional idempotent loading, and integration tests.
 6. **FastAPI and run observability** — expose health/run endpoints and persist or return execution summaries and logs.
 7. **Continuous integration and documentation** — run automated checks in GitHub Actions and document local execution.
 
-Each phase will be implemented and verified before moving on. The data provider and exact API contract will be selected when implementing ingestion, after checking provider availability and credential requirements.
+CSV ingestion reads field values as strings and validates required OHLCV columns and basic types without normalizing the returned raw dataframe. Additional source columns are retained. Empty or malformed files, missing columns, and invalid required-field types raise an explicit `IngestionError`; metadata records source name, UTC ingestion time, and record count.
+
+The `DataProvider` protocol allows another source to be added later. This phase does not connect to a live provider, transform or clean the records, apply financial business rules, persist data, or expose an API. Those capabilities remain for later phases.

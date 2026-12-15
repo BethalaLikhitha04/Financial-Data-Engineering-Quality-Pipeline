@@ -1,6 +1,7 @@
 """Environment-based application settings."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import field_validator
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     log_level: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = "INFO"
     database_url: str | None = None
+    csv_source_path: Path = Path("data/sample/market_data.csv")
 
     @field_validator("database_url", mode="before")
     @classmethod
