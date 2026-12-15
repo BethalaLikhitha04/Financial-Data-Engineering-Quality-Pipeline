@@ -2,7 +2,7 @@
 
 An end-to-end portfolio project for ingesting daily financial market data, validating it, and loading trusted records into PostgreSQL. The planned stack is Python, Pandas, NumPy, SQL, PostgreSQL, FastAPI, Pytest, and GitHub Actions.
 
-> **Project status:** Architecture and repository structure are documented. Pipeline code and runtime behavior have not been implemented yet.
+> **Project status:** Phases 1 and 2 are complete: architecture is documented and the Python package foundation, configuration, logging, test setup, and synthetic CSV fixture are in place. The ETL pipeline, database operations, API endpoints, and CI workflow have not been implemented yet.
 
 ## Architecture
 
@@ -75,8 +75,8 @@ CSV / public market-data API
 
 ## Implementation phases
 
-1. **Architecture and structure** — document responsibilities, data flow, and the proposed layout. *(Current phase.)*
-2. **Project foundation** — create the Python package, settings, dependency/test configuration, sample fixture, and safe local setup guidance.
+1. **Architecture and structure** — document responsibilities, data flow, and the proposed layout. *(Complete.)*
+2. **Project foundation** — create the Python package, settings, dependency/test configuration, sample fixture, and safe local setup guidance. *(Complete.)*
 3. **Ingestion and transformation** — add CSV ingestion first, then the optional public API adapter and normalized dataframe path.
 4. **Quality rules and reporting** — implement validations, rejected-row details, and focused unit tests.
 5. **PostgreSQL persistence** — add schema migrations, transactional idempotent loading, and integration tests.
